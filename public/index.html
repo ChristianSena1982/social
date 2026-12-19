@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SocialAI Hub - Node.js</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #f8fafc; max-width: 900px; margin: 24px auto; padding: 0 16px; }
+    .card { background: #1e293b; border-radius: 12px; padding: 18px; margin-bottom: 18px; border: 1px solid #334155; }
+    h1 { font-size: 24px; margin-bottom: 16px; }
+    h3 { margin-top: 0; font-size: 16px; color: #cbd5e1; }
+    input, select, textarea, button { width: 100%; padding: 10px; margin-top: 8px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #fff; box-sizing: border-box; font-size: 14px; }
+    button { background: #6366f1; border: none; font-weight: bold; cursor: pointer; transition: opacity 0.2s; }
+    button:hover { opacity: 0.9; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    img { max-width: 100%; border-radius: 8px; margin-top: 10px; display: none; border: 1px solid #334155; }
+    .badge { padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: bold; background: #334155; }
+    .published { background: #15803d; }
+    .error { background: #b91c1c; }
+    .scheduled { background: #0369a1; }
+    #statusMsg { margin-top: 10px; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <h1>🚀 SocialAI Hub (Node.js)</h1>
+
+  <div class="card">
+    <h3>1. Genera Testo & Immagine AI</h3>
+    <input id="topic" placeholder="Es: Nuovo assistente vocale AI per pizzerie su www.artsoftware2022.it">
+    <div class="row">
+      <select id="provider">
+        <option value="groq">Groq (Llama 3.1 - Gratis)</option>
+        <option value="gemini">Google Gemini Flash (Gratis)</option>
+      </select>
+      <select id="tone">
+        <option value="professionale">Professionale</option>
+        <option value="diretto e persuasivo">Diretto e persuasivo</option>
+        <option value="ironico e coinvolgente">Ironico e coinvolgente</option>
+      </select>
+    </div>
+    <div class="row">
+      <button onclick="genText()">✍️ Genera Testo AI</button>
+      <button onclick="genImage()" style="background:#0ea5e9;">🎨 Genera Immagine Gratis</button>
+    </div>
+
+    <textarea id="message" rows="5" placeholder="Qui comparirà il testo generato..."></textarea>
+    <input id="imageUrl" placeholder="URL immagine (compilato automaticamente o incolla il tuo)">
+    <img id="previewImg" alt="Anteprima immagine">
+  </div>
+
+  <div class="card">
+    <h3>2. Pubblica su Facebook o Programma</h3>
+    <input type="datetime-local" id="scheduledAt">
+    <div class="row">
+      <button onclick="sendPost(true)" style="background:#16a34a;">📢 Pubblica Ora su Facebook</button>
+      <button onclick="sendPost(false)">⏰ Salva e Programma (Cron)</button>
+    </div>
+    <p id="statusMsg"></p>
+  </div>
+
+  <div class="card">
+    <h3>3. Coda & Storico Post</h3>
+    <div id="postsList">Caricamento...</div>
+  </div>
+
+  <script>
+    async function genText() {
+      const topic = document.getElementById('topic').value.trim();
+      if (!topic) return alert('Inserisci prima un argomento.');
+      const res = await fetch('/api/generate-text', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          topic,
+          provider: document.getElementById('provider').value,
+          tone: document.getElementById('tone').value
+        })
+      });
+      const data = await res.json();
+      if (data.text) document.getElementById('message').value = data.text;
+      else alert(data.error || 'Errore generazione testo');
+    }
+
+    async function genImage() {
+      const prompt = document.getElementById('topic').value.trim();
+      if (!prompt) return alert('Inserisci prima un argomento o descrizione.');
+      const res = await fetch('/api/generate-image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt })
+      });
+      const data = await res.json();
+      if (data.imageUrl) {
+        document.getElementById('imageUrl').value = data.imageUrl;
+        const img = document.getElementById('previewImg');
+        img.src = data.imageUrl;
+        img.style.display = 'block';
+      } else {
+        alert(data.error || 'Errore generazione immagine');
+      }
+    }
+
+    async function sendPost(publishNow) {
+      const statusMsg = document.getElementById('statusMsg');
+      statusMsg.textContent = 'Invio in corso...';
+      const res = await fetch('/api/posts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: document.getElementById('message').value,
+          imageUrl: document.getElementById('imageUrl').value,
+          scheduledAt: document.getElementById('scheduledAt').value,
+          publishNow
+        })
+      });
+      const data = await res.json();
+      statusMsg.textContent = data.ok ? 'Fatto!' : 'Errore: ' + data.error;
+      loadPosts();
+    }
+
+    async function loadPosts() {
+      const res = await fetch('/api/posts');
+      const posts = await res.json();
+      const list = document.getElementById('postsList');
+      if (!posts.length) {
+        list.innerHTML = '<p style="color:#94a3b8;font-size:14px;">Nessun post ancora in coda.</p>';
+        return;
+      }
+      list.innerHTML = posts.map(p => `
+        <div style="border-top:1px solid #334155; padding:10px 0;">
+          <span class="badge ${p.status}">${p.status.toUpperCase()}</span>
+          <small style="margin-left:8px;color:#94a3b8;">${p.scheduledAt || 'Immediato'}</small>
+          <p style="margin:6px 0;white-space:pre-wrap;">${p.message}</p>
+          ${p.error ? `<small style="color:#f87171;">${p.error}</small>` : ''}
+        </div>
+      `).join('');
+    }
+    loadPosts();
+  </script>
+</body>
+</html>
